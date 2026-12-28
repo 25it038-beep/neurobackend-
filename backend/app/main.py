@@ -95,7 +95,8 @@ def create_app(settings: Settings | None = None, *, init_schema: bool = True) ->
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Sign in — NEURO Cloud</title>
-  <script async crossorigin="anonymous" data-clerk-publishable-key="{pk}" src="{issuer}/npm/@clerk/clerk-js@latest/dist/clerk.browser.js" type="text/javascript"></script>
+  <script async crossorigin="anonymous" data-clerk-publishable-key="{pk}" src="https://cdn.jsdelivr.net/npm/@clerk/clerk-js@6/dist/clerk.browser.js" type="text/javascript"></script>
+  <script async crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/@clerk/ui@1/dist/ui.browser.js" type="text/javascript"></script>
   <style>
     body {{ margin:0; min-height:100vh; background:#050507; color:#f4f4f8; font-family:system-ui,-apple-system,sans-serif; display:grid; place-items:center; padding:24px; }}
     .wrap {{ width:100%; max-width:460px; display:flex; flex-direction:column; gap:16px; align-items:center; text-align:center; }}
@@ -120,7 +121,11 @@ def create_app(settings: Settings | None = None, *, init_schema: bool = True) ->
   <script>
     window.addEventListener("load", async () => {{
       try {{
-        await window.Clerk.load();
+        const loadOpts = {{}};
+        if (window.__internal_ClerkUICtor) {{
+          loadOpts.ui = {{ ClerkUI: window.__internal_ClerkUICtor }};
+        }}
+        await window.Clerk.load(loadOpts);
         const status = document.getElementById("status");
         if (!window.Clerk.user) {{
           status.textContent = "Sign in with Clerk to unlock your NEURO Cloud models and token allowance.";
