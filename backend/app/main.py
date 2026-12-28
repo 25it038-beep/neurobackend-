@@ -53,9 +53,17 @@ def create_app(settings: Settings | None = None, *, init_schema: bool = True) ->
     application.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_origin_list,
-        allow_credentials=True,
+        allow_origin_regex=r"^(null|file://.*|app://.*|oc-preview://.*|http://localhost(:\d+)?|http://127\.0\.0\.1(:\d+)?)$",
+        allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-Id"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "Accept",
+            "X-Request-Id",
+            "X-Device-Fingerprint",
+            "X-Device-Name",
+        ],
     )
 
     @application.middleware("http")
@@ -80,7 +88,9 @@ def create_app(settings: Settings | None = None, *, init_schema: bool = True) ->
         )
 
     @application.get("/auth/clerk", response_class=HTMLResponse, tags=["auth"])
-    def hosted_clerk_signin():
+    @application.get("/auth/clerk/{_rest:path}", response_class=HTMLResponse, tags=["auth"])
+    @application.get("/sso-callback", response_class=HTMLResponse, tags=["auth"])
+    def hosted_clerk_signin(_rest: str = ""):
         """Hosted Clerk sign-in page for NEURO Desktop (loads publishable key dynamically from Render)."""
         if not cfg.clerk_configured:
             return HTMLResponse(
@@ -121,7 +131,11 @@ def create_app(settings: Settings | None = None, *, init_schema: bool = True) ->
   <script>
     window.addEventListener("load", async () => {{
       try {{
-        const loadOpts = {{}};
+        const loadOpts = {{
+          afterSignOutUrl: "/auth/clerk",
+          signInFallbackRedirectUrl: "/auth/clerk",
+          signUpFallbackRedirectUrl: "/auth/clerk",
+        }};
         if (window.__internal_ClerkUICtor) {{
           loadOpts.ui = {{ ClerkUI: window.__internal_ClerkUICtor }};
         }}
@@ -129,8 +143,13 @@ def create_app(settings: Settings | None = None, *, init_schema: bool = True) ->
         const status = document.getElementById("status");
         if (!window.Clerk.user) {{
           status.textContent = "Sign in with Clerk to unlock your NEURO Cloud models and token allowance.";
-          window.Clerk.mountSignIn(document.getElementById("clerk-mount"));
-          window.Clerk.addListener(({{ user }}) => {{ if (user) location.reload(); }});
+          window.Clerk.mountSignIn(document.getElementById("clerk-mount"), {{
+            fallbackRedirectUrl: "/auth/clerk",
+            signUpFallbackRedirectUrl: "/auth/clerk",
+          }});
+          window.Clerk.addListener(({{ user }}) => {{
+            if (user) window.location.replace("/auth/clerk");
+          }});
           return;
         }}
         const name = window.Clerk.user.firstName || window.Clerk.user.fullName || window.Clerk.user.primaryEmailAddress?.emailAddress || "User";
