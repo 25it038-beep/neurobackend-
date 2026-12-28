@@ -111,11 +111,15 @@ async def get_or_provision_clerk_user(
     full_name = str(claims.get("name") or "").strip()[:120]
     email_verified = bool(claims.get("email_verified", False))
 
-    if not email:
-        profile = await fetch_clerk_user_profile(clerk_user_id, settings)
-        email = profile["email"]
-        full_name = full_name or profile["full_name"]
-        email_verified = bool(profile.get("email_verified", True))
+    if not email or not full_name:
+        try:
+            profile = await fetch_clerk_user_profile(clerk_user_id, settings)
+            email = email or profile["email"]
+            full_name = profile["full_name"] or full_name
+            email_verified = bool(profile.get("email_verified", email_verified))
+        except Exception:
+            if not email:
+                raise
 
     user = db.scalar(select(User).where(User.email == email))
     now = utcnow()
@@ -182,7 +186,7 @@ async def get_or_provision_clerk_user(
         user.last_login_at = now
         if email_verified and not user.email_verified:
             user.email_verified = True
-        if full_name and not user.full_name:
+        if full_name and user.full_name != full_name:
             user.full_name = full_name
 
     device_id = None
