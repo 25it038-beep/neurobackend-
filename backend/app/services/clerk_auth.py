@@ -50,10 +50,14 @@ def verify_clerk_jwt(token: str, settings: Settings) -> dict[str, Any]:
     except jwt.InvalidTokenError as exc:
         raise AuthError("Invalid Clerk session token.", code="invalid_clerk_token") from exc
 
-    azp_allow = settings.clerk_azp_list
+    azp_allow = list(settings.clerk_azp_list)
     if azp_allow:
-        azp = str(claims.get("azp") or "")
-        if azp not in azp_allow:
+        # Always allow the backend's own hosted /auth/clerk origin
+        pub = settings.public_api_url.strip().rstrip("/")
+        if pub and pub not in azp_allow:
+            azp_allow.append(pub)
+        azp = str(claims.get("azp") or "").rstrip("/")
+        if azp not in [a.rstrip("/") for a in azp_allow]:
             raise ForbiddenError("Clerk token origin is not authorized.", code="invalid_clerk_azp")
     return claims
 
