@@ -91,14 +91,13 @@ def create_app(settings: Settings | None = None, *, init_schema: bool = True) ->
     @application.get("/auth/clerk/{_rest:path}", response_class=HTMLResponse, tags=["auth"])
     @application.get("/sso-callback", response_class=HTMLResponse, tags=["auth"])
     def hosted_clerk_signin(_rest: str = ""):
-        """Hosted Clerk sign-in page for NEURO Desktop (loads publishable key dynamically from Render)."""
+        """Hosted Clerk sign-in page for NEURO Desktop with secure localhost loopback redirect."""
         if not cfg.clerk_configured:
             return HTMLResponse(
                 "<html><body style='background:#050507;color:#fff;font-family:sans-serif;display:grid;place-items:center;height:100vh'><h2>Clerk authentication is not configured on this server.</h2></body></html>",
                 status_code=503,
             )
         pk = cfg.clerk_publishable_key
-        issuer = cfg.clerk_issuer.rstrip("/")
         html = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -123,18 +122,36 @@ def create_app(settings: Settings | None = None, *, init_schema: bool = True) ->
     <div id="clerk-mount"></div>
     <div class="card" id="token-box" style="display:none">
       <div id="welcome" style="font-size:15px;font-weight:600;margin-bottom:6px"></div>
-      <p class="muted">Copy this Clerk session token and paste it into the NEURO desktop app:</p>
+      <p class="muted" id="token-help">Copy this Clerk session token and paste it into the NEURO desktop app:</p>
       <textarea id="tok" rows="5" readonly></textarea>
-      <div><button id="copy-btn" type="button">Copy Token</button> <button id="signout-btn" type="button" style="background:#26293d">Sign Out</button></div>
+      <div><button id="copy-btn" type="button">Copy Token</button> <button id="reopen-btn" type="button" style="display:none;background:#e8d3a2;color:#111">Open NEURO</button> <button id="signout-btn" type="button" style="background:#26293d">Sign Out</button></div>
     </div>
   </div>
   <script>
+    const LOOPBACK_RE = /^http:\\/\\/(127\\.0\\.0\\.1|localhost):([1-9]\\d{{3,4}})\\/callback$/;
+    function getLoopbackParams() {{
+      const q = new URLSearchParams(window.location.search);
+      const redir = q.get("redirect_uri") || sessionStorage.getItem("nc_redir") || "";
+      const state = q.get("state") || sessionStorage.getItem("nc_state") || "";
+      if (q.get("redirect_uri") && LOOPBACK_RE.test(q.get("redirect_uri"))) {{
+        sessionStorage.setItem("nc_redir", q.get("redirect_uri"));
+        sessionStorage.setItem("nc_state", q.get("state") || "");
+      }}
+      return {{
+        redirectUri: LOOPBACK_RE.test(redir) ? redir : "",
+        state: state || "",
+      }};
+    }}
     window.addEventListener("load", async () => {{
+      const {{ redirectUri, state }} = getLoopbackParams();
+      const returnUrl = redirectUri
+        ? "/auth/clerk?redirect_uri=" + encodeURIComponent(redirectUri) + "&state=" + encodeURIComponent(state)
+        : "/auth/clerk";
       try {{
         const loadOpts = {{
-          afterSignOutUrl: "/auth/clerk",
-          signInFallbackRedirectUrl: "/auth/clerk",
-          signUpFallbackRedirectUrl: "/auth/clerk",
+          afterSignOutUrl: returnUrl,
+          signInFallbackRedirectUrl: returnUrl,
+          signUpFallbackRedirectUrl: returnUrl,
         }};
         if (window.__internal_ClerkUICtor) {{
           loadOpts.ui = {{ ClerkUI: window.__internal_ClerkUICtor }};
@@ -142,18 +159,41 @@ def create_app(settings: Settings | None = None, *, init_schema: bool = True) ->
         await window.Clerk.load(loadOpts);
         const status = document.getElementById("status");
         if (!window.Clerk.user) {{
-          status.textContent = "Sign in with Clerk to unlock your NEURO Cloud models and token allowance.";
+          status.textContent = "Sign in with Clerk to automatically unlock NEURO Desktop.";
           window.Clerk.mountSignIn(document.getElementById("clerk-mount"), {{
-            fallbackRedirectUrl: "/auth/clerk",
-            signUpFallbackRedirectUrl: "/auth/clerk",
+            fallbackRedirectUrl: returnUrl,
+            signUpFallbackRedirectUrl: returnUrl,
           }});
           window.Clerk.addListener(({{ user }}) => {{
-            if (user) window.location.replace("/auth/clerk");
+            if (user) window.location.replace(returnUrl);
           }});
           return;
         }}
         const name = window.Clerk.user.firstName || window.Clerk.user.fullName || window.Clerk.user.primaryEmailAddress?.emailAddress || "User";
         const token = await window.Clerk.session.getToken();
+        if (redirectUri && token) {{
+          sessionStorage.removeItem("nc_redir");
+          sessionStorage.removeItem("nc_state");
+          const target = redirectUri + "#token=" + encodeURIComponent(token) + "&state=" + encodeURIComponent(state);
+          status.textContent = "Hi " + name + "! Redirecting back to NEURO Desktop…";
+          const reopen = document.getElementById("reopen-btn");
+          reopen.style.display = "inline-block";
+          reopen.onclick = () => {{ window.location.href = target; }};
+          document.getElementById("token-help").textContent = "If NEURO didn't unlock automatically, click Open NEURO or copy this token:";
+          document.getElementById("welcome").textContent = "Welcome, " + name + "!";
+          document.getElementById("tok").value = token;
+          document.getElementById("token-box").style.display = "block";
+          document.getElementById("copy-btn").onclick = async () => {{
+            await navigator.clipboard.writeText(token);
+            document.getElementById("copy-btn").textContent = "Copied!";
+          }};
+          document.getElementById("signout-btn").onclick = async () => {{
+            await window.Clerk.signOut();
+            window.location.replace(returnUrl);
+          }};
+          setTimeout(() => {{ window.location.replace(target); }}, 250);
+          return;
+        }}
         status.textContent = "Authenticated via Clerk. Your API keys and usage limits are managed on NEURO Cloud.";
         document.getElementById("welcome").textContent = "Hi " + name + " — ready to connect NEURO!";
         document.getElementById("tok").value = token || "";
@@ -164,7 +204,7 @@ def create_app(settings: Settings | None = None, *, init_schema: bool = True) ->
         }};
         document.getElementById("signout-btn").onclick = async () => {{
           await window.Clerk.signOut();
-          location.reload();
+          window.location.replace("/auth/clerk");
         }};
       }} catch (e) {{
         document.getElementById("status").textContent = "Failed to load Clerk: " + e.message;

@@ -251,8 +251,8 @@ def test_ai_gateway_entitlements_non_stream_and_stream(env):
     assert ok.status_code == 200, ok.text
     body = ok.json()
     assert body["choices"][0]["message"]["content"] == "Hello from NEURO Cloud!"
-    # 20 * 1.0 + 10 * 1.5 = 35 tokens charged
-    assert body["neuro"]["tokens_charged"] == 35
+    # 20 * 1.0 + 10 * 1.25 = 32.5 -> 33 tokens charged
+    assert body["neuro"]["tokens_charged"] == 33
     assert "nvapi-" not in json.dumps(body)
 
     # Confirm upstream received decrypted provider key from backend DB
@@ -287,7 +287,7 @@ def test_ai_gateway_entitlements_non_stream_and_stream(env):
         )
     assert stream_resp.status_code == 200
     assert "Stream " in stream_resp.text
-    assert '"tokens_charged": 16' in stream_resp.text  # 10*1.0 + 4*1.5 = 16
+    assert '"tokens_charged": 15' in stream_resp.text  # 10*1.0 + 4*1.25 = 15
 
 
 def test_razorpay_order_signature_webhook_and_idempotency(env):
