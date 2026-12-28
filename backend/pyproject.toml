@@ -1,0 +1,14 @@
+[project]
+name = "neuro-cloud-backend"
+version = "1.0.0"
+description = "NEURO Cloud SaaS Backend API (HS AI Solutions)"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q --tb=short"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
