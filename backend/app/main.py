@@ -53,7 +53,7 @@ def create_app(settings: Settings | None = None, *, init_schema: bool = True) ->
     application.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_origin_list,
-        allow_origin_regex=r"^(null|file://.*|app://.*|oc-preview://.*|http://localhost(:\d+)?|http://127\.0\.0\.1(:\d+)?)$",
+        allow_origin_regex=r"^(null|file://.*|app://.*|oc://.*|oc-preview://.*|http://localhost(:\d+)?|http://127\.0\.0\.1(:\d+)?)$",
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=[
