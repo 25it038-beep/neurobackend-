@@ -78,8 +78,28 @@ services:
         sync: false
       - key: BOOTSTRAP_ADMIN_PASSWORD
         sync: false
+      # Default NEURO AI provider key (NVIDIA API key stored encrypted on backend ONLY — never in desktop EXE)
       - key: BOOTSTRAP_NEURO_API_KEY
         sync: false
+      - key: BOOTSTRAP_NEURO_BASE_URL
+        value: https://integrate.api.nvidia.com/v1
+      - key: NVIDIA_API_KEY
+        sync: false # Optional server-side alias if you prefer setting NVIDIA_API_KEY directly on Render
+      # Clerk Authentication (backend-only secret verification — never in desktop EXE)
+      - key: CLERK_ENABLED
+        value: "true"
+      - key: CLERK_SECRET_KEY
+        sync: false # sk_test_... or sk_live_...
+      - key: CLERK_PUBLISHABLE_KEY
+        sync: false # pk_test_... or pk_live_...
+      - key: CLERK_ISSUER
+        sync: false # https://<your-instance>.clerk.accounts.dev
+      - key: CLERK_JWKS_URL
+        sync: false # Optional; defaults to <CLERK_ISSUER>/.well-known/jwks.json
+      - key: CLERK_AUTHORIZED_PARTIES
+        sync: false # Optional comma-separated allowed origins/azp
+      - key: CLERK_WEBHOOK_SECRET
+        sync: false # whsec_...
 
   - type: worker
     name: neuro-worker

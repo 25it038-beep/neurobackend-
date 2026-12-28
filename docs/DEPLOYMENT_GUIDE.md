@@ -27,7 +27,8 @@ python -c "import secrets; print('JWT_SECRET=' + secrets.token_urlsafe(48))"
    - `RAZORPAY_WEBHOOK_SECRET`
    - `STORAGE_*` credentials
    - `BOOTSTRAP_ADMIN_EMAIL` & `BOOTSTRAP_ADMIN_PASSWORD` (first deploy only; remove password afterward)
-   - `BOOTSTRAP_NEURO_API_KEY` (optional; stored encrypted in PostgreSQL as default provider `NEURO`, routed to `https://integrate.api.nvidia.com/v1`)
+   - `BOOTSTRAP_NEURO_API_KEY` or `NVIDIA_API_KEY` (backend-only; stored encrypted in PostgreSQL as default provider `NEURO`, routed to `https://integrate.api.nvidia.com/v1`, **never** embedded in the desktop EXE)
+   - `CLERK_ENABLED=true`, `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_ISSUER`, `CLERK_JWKS_URL`, `CLERK_AUTHORIZED_PARTIES`, `CLERK_WEBHOOK_SECRET` (backend-only Clerk verification & sync — **never** embed `CLERK_SECRET_KEY` in the desktop EXE)
 4. Set `VITE_API_BASE_URL` on `neuro-admin` to your API URL.
 5. Verify deployment:
    - `GET https://<api>/healthz` → `{"status":"ok",...}`

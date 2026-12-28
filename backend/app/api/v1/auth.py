@@ -7,8 +7,9 @@ from app.core.config import Settings, get_settings
 from app.core.errors import RateLimitError
 from app.core.rate_limit import get_rate_limiter
 from app.db.session import get_db
-from app.schemas import LoginRequest, LogoutRequest, RefreshRequest, RegisterRequest
+from app.schemas import ClerkExchangeRequest, LoginRequest, LogoutRequest, RefreshRequest, RegisterRequest
 from app.services.auth import login_user, logout_session, register_user, rotate_refresh_token
+from app.services.clerk_auth import exchange_clerk_session
 from app.services.tokens import get_wallet_snapshot
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -33,6 +34,41 @@ def _user_summary(user, wallet: dict) -> dict:
         "last_login_at": user.last_login_at,
         "wallet": wallet,
     }
+
+
+@router.get("/config")
+def auth_config(settings: Settings = Depends(get_settings)):
+    """Public auth provider configuration. Never exposes secret keys."""
+    return {
+        "local_auth_enabled": True,
+        "clerk_enabled": settings.clerk_configured,
+        "clerk_publishable_key": settings.clerk_publishable_key if settings.clerk_configured else None,
+        "clerk_issuer": settings.clerk_issuer if settings.clerk_configured else None,
+    }
+
+
+@router.post("/clerk/exchange")
+async def clerk_exchange(
+    body: ClerkExchangeRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    _check_auth_rl(request, "clerk", settings)
+    dev = body.device
+    user, tokens = await exchange_clerk_session(
+        db,
+        clerk_token=body.clerk_token,
+        settings=settings,
+        device_fingerprint=dev.fingerprint if dev else None,
+        device_name=dev.name if dev else None,
+        platform=dev.platform if dev else "win32",
+        arch=dev.arch if dev else "x64",
+        app_version=dev.app_version if dev else "2.0.0",
+        ip_address=client_ip(request),
+        user_agent=request.headers.get("user-agent", "")[:300],
+    )
+    return {"user": _user_summary(user, get_wallet_snapshot(db, user.id)), **tokens}
 
 
 @router.post("/register", status_code=201)

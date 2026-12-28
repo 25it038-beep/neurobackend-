@@ -47,12 +47,22 @@ class Settings(BaseSettings):
     storage_public_base_url: str = ""
     storage_presign_seconds: int = 900
 
-    # Optional bootstrap accounts/provider (default NEURO provider uses NVIDIA-compatible API endpoint & models)
+    # Optional bootstrap accounts/provider (backend-only; never embedded in the desktop EXE)
     bootstrap_admin_email: str = ""
     bootstrap_admin_password: str = ""
     bootstrap_admin_name: str = "NEURO Super Admin"
     bootstrap_neuro_api_key: str = ""
     bootstrap_neuro_base_url: str = "https://integrate.api.nvidia.com/v1"
+    nvidia_api_key: str = ""  # Optional server-side fallback alias mapped to default NEURO provider
+
+    # Clerk Authentication (backend-only secret verification & user sync; never in desktop EXE)
+    clerk_enabled: bool = False
+    clerk_secret_key: str = ""
+    clerk_publishable_key: str = ""
+    clerk_issuer: str = ""
+    clerk_jwks_url: str = ""
+    clerk_authorized_parties: str = ""
+    clerk_webhook_secret: str = ""
 
     # Token policy
     reservation_ttl_seconds: int = 300
@@ -89,6 +99,26 @@ class Settings(BaseSettings):
     def cors_origin_list(self) -> List[str]:
         items = [o.strip() for o in self.cors_origins.split(",") if o.strip()]
         return items or ["http://localhost:5173"]
+
+    @property
+    def effective_neuro_api_key(self) -> str:
+        return (self.bootstrap_neuro_api_key or self.nvidia_api_key).strip()
+
+    @property
+    def clerk_configured(self) -> bool:
+        return bool(self.clerk_enabled and self.clerk_secret_key and (self.clerk_issuer or self.clerk_jwks_url))
+
+    @property
+    def effective_clerk_jwks_url(self) -> str:
+        if self.clerk_jwks_url.strip():
+            return self.clerk_jwks_url.strip()
+        if self.clerk_issuer.strip():
+            return f"{self.clerk_issuer.strip().rstrip('/')}/.well-known/jwks.json"
+        return ""
+
+    @property
+    def clerk_azp_list(self) -> List[str]:
+        return [a.strip() for a in self.clerk_authorized_parties.split(",") if a.strip()]
 
     @property
     def razorpay_configured(self) -> bool:

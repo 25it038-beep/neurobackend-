@@ -53,6 +53,11 @@ class RefreshRequest(StrictModel):
     refresh_token: str = Field(min_length=16, max_length=512)
 
 
+class ClerkExchangeRequest(StrictModel):
+    clerk_token: str = Field(min_length=16, max_length=8192)
+    device: Optional[DeviceInfo] = None
+
+
 class LogoutRequest(StrictModel):
     refresh_token: Optional[str] = Field(default=None, max_length=512)
     revoke_all: bool = False

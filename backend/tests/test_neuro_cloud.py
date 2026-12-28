@@ -464,3 +464,69 @@ def test_production_config_validation():
     bad = Settings(app_env="production", database_url="sqlite:///./x.db", jwt_secret="short")
     with pytest.raises(RuntimeError):
         validate_production_settings(bad)
+
+
+def test_clerk_auth_config_and_rs256_exchange(tmp_path):
+    """Verify Clerk JWT exchange provisions NEURO user + wallet without leaking secrets."""
+    import time
+    import jwt as pyjwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public_key = private_key.public_key()
+    issuer = "https://neuro-test.clerk.accounts.dev"
+
+    db_file = tmp_path / "clerk_test.db"
+    cfg = Settings(
+        app_env="test",
+        database_url=f"sqlite:///{db_file.as_posix()}",
+        jwt_secret="clerk-test-jwt-secret-strong-enough-32bytes!",
+        nvidia_api_key="nvapi-backend-only-alias-1234",
+        clerk_enabled=True,
+        clerk_secret_key="sk_test_backend_only_secret_9999",
+        clerk_publishable_key="pk_test_public_value",
+        clerk_issuer=issuer,
+        clerk_authorized_parties="https://neuro-admin.onrender.com",
+        auth_rpm_limit=200,
+    )
+    assert cfg.effective_neuro_api_key == "nvapi-backend-only-alias-1234"
+    application = create_app(settings=cfg, init_schema=True)
+    with TestClient(application) as client:
+        # Public auth config exposes publishable key, NEVER secret key
+        ac = client.get("/api/v1/auth/config").json()
+        assert ac["clerk_enabled"] is True
+        assert ac["clerk_publishable_key"] == "pk_test_public_value"
+        assert "sk_test_backend_only_secret_9999" not in json.dumps(ac)
+        assert "nvapi-" not in json.dumps(ac)
+
+        now = int(time.time())
+        clerk_jwt = pyjwt.encode(
+            {
+                "sub": "user_clerk_abc123",
+                "email": "clerkuser@example.com",
+                "name": "Clerk Tester",
+                "email_verified": True,
+                "iss": issuer,
+                "azp": "https://neuro-admin.onrender.com",
+                "iat": now,
+                "exp": now + 300,
+            },
+            private_key,
+            algorithm="RS256",
+        )
+        fake_key_obj = MagicMock()
+        fake_key_obj.key = public_key
+        fake_jwks = MagicMock()
+        fake_jwks.get_signing_key_from_jwt.return_value = fake_key_obj
+
+        with patch("app.services.clerk_auth._get_jwk_client", return_value=fake_jwks):
+            ex = client.post(
+                "/api/v1/auth/clerk/exchange",
+                json={"clerk_token": clerk_jwt, "device": {"fingerprint": "clerk-dev-1", "name": "Laptop"}},
+            )
+        assert ex.status_code == 200, ex.text
+        body = ex.json()
+        assert body["user"]["email"] == "clerkuser@example.com"
+        assert body["user"]["wallet"]["subscription_balance"] == 100_000
+        assert body["access_token"] and body["refresh_token"]
+

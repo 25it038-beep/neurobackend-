@@ -216,8 +216,8 @@ def seed_catalog(db: Session, settings: Settings) -> None:
             )
 
     provider = db.scalar(select(AIProvider).where(AIProvider.slug == "neuro"))
+    raw_key = settings.effective_neuro_api_key
     if provider is None:
-        raw_key = settings.bootstrap_neuro_api_key.strip()
         provider = AIProvider(
             slug="neuro",
             name="NEURO",
@@ -232,8 +232,7 @@ def seed_catalog(db: Session, settings: Settings) -> None:
         )
         db.add(provider)
         db.flush()
-    elif settings.bootstrap_neuro_api_key.strip() and not provider.api_key_encrypted:
-        raw_key = settings.bootstrap_neuro_api_key.strip()
+    elif raw_key and not provider.api_key_encrypted:
         provider.api_key_encrypted = encrypt_secret(raw_key, settings)
         provider.api_key_hint = mask_secret(raw_key)
         provider.enabled = True
