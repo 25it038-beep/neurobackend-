@@ -87,7 +87,7 @@ def test_health_and_readiness(env):
 def test_auth_argon2_refresh_rotation_and_reuse_detection(env):
     client, _ = env
     reg = _register(client, "alice@example.com")
-    assert reg["user"]["wallet"]["subscription_balance"] == 100_000
+    assert reg["user"]["wallet"]["subscription_balance"] == 1_000_000
     assert reg["user"]["wallet"]["purchased_balance"] == 0
 
     with get_session_factory()() as db:
@@ -164,12 +164,12 @@ def test_token_engine_separate_buckets_idempotency_and_expiry(env):
             description="Duplicate pack",
         )
         snap = get_wallet_snapshot(db, uid)
-        assert snap["subscription_balance"] == 100_000
+        assert snap["subscription_balance"] == 1_000_000
         assert snap["purchased_balance"] == 50_000
 
-        # Reserve 120k -> takes 100k sub + 20k purchased
-        res = reserve_tokens(db, user_id=uid, request_id="r-split-1", amount=120_000)
-        assert res.sub_reserved == 100_000
+        # Reserve 1,020,000 -> takes 1,000,000 sub + 20,000 purchased
+        res = reserve_tokens(db, user_id=uid, request_id="r-split-1", amount=1_020_000)
+        assert res.sub_reserved == 1_000_000
         assert res.pur_reserved == 20_000
 
         # Double-spend attempt fails (only 30k available)
@@ -177,8 +177,8 @@ def test_token_engine_separate_buckets_idempotency_and_expiry(env):
             reserve_tokens(db, user_id=uid, request_id="r-overdraft", amount=31_000)
         assert "Insufficient" in str(exc.value)
 
-        # Settle actual 105k -> deducts 100k sub + 5k purchased, releases rest
-        settle_reservation(db, reservation_id=res.id, actual_tokens=105_000)
+        # Settle actual 1,005,000 -> deducts 1,000,000 sub + 5,000 purchased, releases rest
+        settle_reservation(db, reservation_id=res.id, actual_tokens=1_005_000)
         snap2 = get_wallet_snapshot(db, uid)
         assert snap2["subscription_balance"] == 0
         assert snap2["purchased_balance"] == 45_000
@@ -334,7 +334,7 @@ def test_razorpay_order_signature_webhook_and_idempotency(env):
         json={"razorpay_order_id": order_id, "razorpay_payment_id": "pay_Test001", "razorpay_signature": good_sig},
     )
     assert good_verify.status_code == 200
-    assert good_verify.json()["wallet"]["purchased_balance"] == 500_000
+    assert good_verify.json()["wallet"]["purchased_balance"] == 2_000_000
 
     # Duplicate verification is idempotent (no double-credit!)
     dup_verify = client.post(
@@ -343,7 +343,7 @@ def test_razorpay_order_signature_webhook_and_idempotency(env):
         json={"razorpay_order_id": order_id, "razorpay_payment_id": "pay_Test001", "razorpay_signature": good_sig},
     )
     assert dup_verify.status_code == 200
-    assert dup_verify.json()["wallet"]["purchased_balance"] == 500_000
+    assert dup_verify.json()["wallet"]["purchased_balance"] == 2_000_000
 
     # Raw-body webhook verification: invalid rejected, valid accepted, duplicate ignored
     wh_payload = json.dumps({
@@ -364,7 +364,7 @@ def test_razorpay_order_signature_webhook_and_idempotency(env):
         headers={"Content-Type": "application/json", "X-Razorpay-Signature": wh_sig, "X-Razorpay-Event-Id": "evt_2"},
     )
     assert good_wh.status_code == 200
-    assert client.get("/api/v1/account/wallet", headers=headers).json()["purchased_balance"] == 500_000
+    assert client.get("/api/v1/account/wallet", headers=headers).json()["purchased_balance"] == 2_000_000
 
     dup_wh = client.post(
         "/api/v1/webhooks/razorpay",
@@ -528,7 +528,7 @@ def test_clerk_auth_config_and_rs256_exchange(tmp_path):
             assert me.status_code == 200, me.text
             assert me.json()["user"]["email"] == "clerkuser@example.com"
             assert me.json()["user"]["full_name"] == "Clerk Tester"
-            assert me.json()["wallet"]["subscription_balance"] == 100_000
+            assert me.json()["wallet"]["subscription_balance"] == 1_000_000
 
             models = client.get("/api/v1/ai/models", headers={"Authorization": f"Bearer {clerk_jwt}"})
             assert models.status_code == 200, models.text
@@ -547,6 +547,6 @@ def test_clerk_auth_config_and_rs256_exchange(tmp_path):
         assert ex.status_code == 200, ex.text
         body = ex.json()
         assert body["user"]["email"] == "clerkuser@example.com"
-        assert body["user"]["wallet"]["subscription_balance"] == 100_000
+        assert body["user"]["wallet"]["subscription_balance"] == 1_000_000
         assert body["access_token"] and body["refresh_token"]
 

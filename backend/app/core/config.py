@@ -67,7 +67,7 @@ class Settings(BaseSettings):
     # Token policy
     reservation_ttl_seconds: int = 300
     min_token_reservation: int = 100
-    default_free_monthly_tokens: int = 100_000
+    default_free_monthly_tokens: int = 1_000_000
     max_output_tokens_cap: int = 8192
 
     # Security / URLs

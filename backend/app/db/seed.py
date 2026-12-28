@@ -28,17 +28,17 @@ DEFAULT_PLANS = [
     {
         "code": "free",
         "name": "Free",
-        "description": "Essential NEURO Cloud access with a monthly starter token allowance and unlimited local GGUF inference.",
+        "description": "Generous starter allowance for agentic coding sessions, plus unlimited offline local GGUF inference.",
         "price_inr_paise": 0,
-        "monthly_token_allowance": 100_000,
+        "monthly_token_allowance": 1_000_000,
         "max_devices": 2,
-        "rpm_limit": 15,
-        "tpm_limit": 60_000,
+        "rpm_limit": 25,
+        "tpm_limit": 150_000,
         "allowed_tiers": ["free"],
         "features": [
-            "100K monthly cloud tokens",
+            "1M monthly cloud tokens",
             "Up to 2 desktop devices",
-            "Standard cloud models",
+            "Fast NEURO Cloud models",
             "Unlimited offline local GGUF models",
         ],
         "sort_order": 0,
@@ -46,15 +46,15 @@ DEFAULT_PLANS = [
     {
         "code": "pro",
         "name": "Pro",
-        "description": "High-capacity reasoning, coding, and vision models for daily power users.",
+        "description": "High-volume reasoning, coding, and vision models built for daily agentic development.",
         "price_inr_paise": 49_900,  # INR 499.00/mo
-        "monthly_token_allowance": 2_000_000,
+        "monthly_token_allowance": 15_000_000,
         "max_devices": 5,
-        "rpm_limit": 45,
-        "tpm_limit": 200_000,
+        "rpm_limit": 60,
+        "tpm_limit": 400_000,
         "allowed_tiers": ["free", "pro"],
         "features": [
-            "2M monthly cloud tokens",
+            "15M monthly cloud tokens",
             "Up to 5 desktop devices",
             "Pro reasoning, coding & vision models",
             "Priority AI gateway routing",
@@ -64,15 +64,15 @@ DEFAULT_PLANS = [
     {
         "code": "ultra",
         "name": "Ultra",
-        "description": "Maximum token allowance, flagship models, and highest throughput for teams and automation.",
+        "description": "Maximum token allowance, flagship 120B VL model, and highest throughput for heavy automation.",
         "price_inr_paise": 149_900,  # INR 1,499.00/mo
-        "monthly_token_allowance": 10_000_000,
+        "monthly_token_allowance": 60_000_000,
         "max_devices": 15,
-        "rpm_limit": 120,
-        "tpm_limit": 600_000,
+        "rpm_limit": 150,
+        "tpm_limit": 1_000_000,
         "allowed_tiers": ["free", "pro", "ultra"],
         "features": [
-            "10M monthly cloud tokens",
+            "60M monthly cloud tokens",
             "Up to 15 desktop devices",
             "All flagship Ultra models",
             "Highest RPM/TPM throughput",
@@ -84,35 +84,35 @@ DEFAULT_PLANS = [
 DEFAULT_PACKS = [
     {
         "code": "pack_500k",
-        "name": "Starter Top-Up",
-        "description": "500,000 non-expiring purchased cloud tokens",
-        "tokens": 500_000,
+        "name": "Starter Top-Up (2M)",
+        "description": "2,000,000 non-expiring purchased cloud tokens",
+        "tokens": 2_000_000,
         "price_inr_paise": 14_900,  # INR 149
         "sort_order": 1,
     },
     {
         "code": "pack_2m",
-        "name": "Power Pack",
-        "description": "2,000,000 non-expiring purchased cloud tokens",
-        "tokens": 2_000_000,
+        "name": "Power Pack (10M)",
+        "description": "10,000,000 non-expiring purchased cloud tokens",
+        "tokens": 10_000_000,
         "price_inr_paise": 49_900,  # INR 499
         "sort_order": 2,
     },
     {
         "code": "pack_10m",
-        "name": "Studio Pack",
-        "description": "10,000,000 non-expiring purchased cloud tokens",
-        "tokens": 10_000_000,
+        "name": "Studio Pack (40M)",
+        "description": "40,000,000 non-expiring purchased cloud tokens",
+        "tokens": 40_000_000,
         "price_inr_paise": 199_900,  # INR 1,999
         "sort_order": 3,
     },
 ]
 
 DEFAULT_RATE_LIMITS = [
-    ("global", 120, 1_000_000, 10, "Global default safety ceiling"),
-    ("plan:free", 15, 60_000, 2, "Free tier per-user limit"),
-    ("plan:pro", 45, 200_000, 4, "Pro tier per-user limit"),
-    ("plan:ultra", 120, 600_000, 8, "Ultra tier per-user limit"),
+    ("global", 150, 1_500_000, 12, "Global default safety ceiling"),
+    ("plan:free", 25, 150_000, 3, "Free tier per-user limit"),
+    ("plan:pro", 60, 400_000, 6, "Pro tier per-user limit"),
+    ("plan:ultra", 150, 1_000_000, 10, "Ultra tier per-user limit"),
     ("endpoint:auth", 20, 0, 10, "Auth endpoints per-IP rate limit"),
 ]
 
@@ -196,11 +196,24 @@ def seed_catalog(db: Session, settings: Settings) -> None:
         existing = db.scalar(select(Plan).where(Plan.code == pdata["code"]))
         if existing is None:
             db.add(Plan(**pdata))
+        else:
+            # Keep live catalog aligned when upgrading default allowances
+            if existing.monthly_token_allowance < pdata["monthly_token_allowance"]:
+                existing.monthly_token_allowance = pdata["monthly_token_allowance"]
+                existing.rpm_limit = pdata["rpm_limit"]
+                existing.tpm_limit = pdata["tpm_limit"]
+                existing.description = pdata["description"]
+                existing.features = pdata["features"]
 
     for pack in DEFAULT_PACKS:
         existing = db.scalar(select(TokenPack).where(TokenPack.code == pack["code"]))
         if existing is None:
             db.add(TokenPack(**pack))
+        else:
+            if existing.tokens < pack["tokens"]:
+                existing.tokens = pack["tokens"]
+                existing.name = pack["name"]
+                existing.description = pack["description"]
 
     for scope, rpm, tpm, conc, desc in DEFAULT_RATE_LIMITS:
         existing = db.scalar(select(RateLimitConfig).where(RateLimitConfig.scope == scope))
@@ -214,6 +227,10 @@ def seed_catalog(db: Session, settings: Settings) -> None:
                     description=desc,
                 )
             )
+        elif existing.requests_per_minute < rpm or existing.tokens_per_minute < tpm:
+            existing.requests_per_minute = max(existing.requests_per_minute, rpm)
+            existing.tokens_per_minute = max(existing.tokens_per_minute, tpm)
+            existing.concurrent_requests = max(existing.concurrent_requests, conc)
 
     provider = db.scalar(select(AIProvider).where(AIProvider.slug == "neuro"))
     raw_key = settings.effective_neuro_api_key
