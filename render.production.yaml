@@ -1,0 +1,157 @@
+# NEURO Cloud — Render Blueprint (Infrastructure as Code)
+# Deploy:
+#   1. FastAPI public web service (neuro-cloud-api)
+#   2. Managed PostgreSQL (neuro-cloud-db)
+#   3. Managed Redis-compatible Key Value (neuro-cloud-redis)
+#   4. React Admin Control Center static site (neuro-admin)
+#   5. Background maintenance worker (neuro-worker)
+
+databases:
+  - name: neuro-cloud-db
+    databaseName: neuro_cloud
+    user: neuro_app
+    plan: basic-256mb
+    region: singapore
+    postgresMajorVersion: "16"
+
+services:
+  - type: keyvalue
+    name: neuro-cloud-redis
+    plan: starter
+    region: singapore
+    ipAllowList: []
+    maxmemoryPolicy: allkeys-lru
+
+  - type: web
+    name: neuro-cloud-api
+    runtime: python
+    region: singapore
+    plan: starter
+    rootDir: backend
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    preDeployCommand: alembic upgrade head
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: neuro-cloud-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: neuro-cloud-redis
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ENCRYPTION_KEY
+        sync: false # Set to Fernet.generate_key() value in Render Dashboard
+      - key: CORS_ORIGINS
+        sync: false # e.g. https://neuro-admin.onrender.com
+      - key: PUBLIC_API_URL
+        sync: false # e.g. https://neuro-cloud-api.onrender.com
+      - key: RAZORPAY_MODE
+        value: test
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: STORAGE_BUCKET
+        sync: false
+      - key: STORAGE_REGION
+        value: auto
+      - key: STORAGE_ENDPOINT_URL
+        sync: false
+      - key: STORAGE_ACCESS_KEY_ID
+        sync: false
+      - key: STORAGE_SECRET_ACCESS_KEY
+        sync: false
+      - key: STORAGE_PUBLIC_BASE_URL
+        sync: false
+      - key: BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
+      # Default NEURO AI provider key (NVIDIA API key stored encrypted on backend ONLY — never in desktop EXE)
+      - key: BOOTSTRAP_NEURO_API_KEY
+        sync: false
+      - key: BOOTSTRAP_NEURO_BASE_URL
+        value: https://integrate.api.nvidia.com/v1
+      - key: NVIDIA_API_KEY
+        sync: false # Optional server-side alias if you prefer setting NVIDIA_API_KEY directly on Render
+      # Clerk Authentication (backend-only secret verification — never in desktop EXE)
+      - key: CLERK_ENABLED
+        value: "true"
+      - key: CLERK_SECRET_KEY
+        sync: false # sk_test_... or sk_live_...
+      - key: CLERK_PUBLISHABLE_KEY
+        sync: false # pk_test_... or pk_live_...
+      - key: CLERK_ISSUER
+        sync: false # https://<your-instance>.clerk.accounts.dev
+      - key: CLERK_JWKS_URL
+        sync: false # Optional; defaults to <CLERK_ISSUER>/.well-known/jwks.json
+      - key: CLERK_AUTHORIZED_PARTIES
+        sync: false # Optional comma-separated allowed origins/azp
+      - key: CLERK_WEBHOOK_SECRET
+        sync: false # whsec_...
+
+  - type: worker
+    name: neuro-worker
+    runtime: python
+    region: singapore
+    plan: starter
+    rootDir: backend
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: python -m app.workers.maintenance
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: neuro-cloud-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: neuro-cloud-redis
+          property: connectionString
+      - key: JWT_SECRET
+        fromService:
+          type: web
+          name: neuro-cloud-api
+          envVarKey: JWT_SECRET
+      - key: ENCRYPTION_KEY
+        fromService:
+          type: web
+          name: neuro-cloud-api
+          envVarKey: ENCRYPTION_KEY
+
+  - type: web
+    name: neuro-admin
+    runtime: static
+    rootDir: admin
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        sync: false # Set to https://neuro-cloud-api.onrender.com
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin

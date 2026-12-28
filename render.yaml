@@ -1,23 +1,19 @@
-# NEURO Cloud — Render Blueprint (Infrastructure as Code)
-# Deploy:
-#   1. FastAPI public web service (neuro-cloud-api)
-#   2. Managed PostgreSQL (neuro-cloud-db)
-#   3. Managed Redis-compatible Key Value (neuro-cloud-redis)
-#   4. React Admin Control Center static site (neuro-admin)
-#   5. Background maintenance worker (neuro-worker)
+# NEURO Cloud — Render Blueprint (Free-Tier Ready)
+# NOTE: For paid production plans (always-on + background worker + PITR Postgres backups),
+#       add billing in Render Dashboard and switch to render.production.yaml.
 
 databases:
   - name: neuro-cloud-db
     databaseName: neuro_cloud
     user: neuro_app
-    plan: starter
+    plan: free
     region: singapore
     postgresMajorVersion: "16"
 
 services:
   - type: keyvalue
     name: neuro-cloud-redis
-    plan: starter
+    plan: free
     region: singapore
     ipAllowList: []
     maxmemoryPolicy: allkeys-lru
@@ -26,11 +22,10 @@ services:
     name: neuro-cloud-api
     runtime: python
     region: singapore
-    plan: starter
+    plan: free
     rootDir: backend
     buildCommand: pip install --upgrade pip && pip install -r requirements.txt
-    preDeployCommand: alembic upgrade head
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
     healthCheckPath: /healthz
     envVars:
       - key: APP_ENV
@@ -49,7 +44,7 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: ENCRYPTION_KEY
-        sync: false # Set to Fernet.generate_key() value in Render Dashboard
+        sync: false # Generate via Fernet.generate_key()
       - key: CORS_ORIGINS
         sync: false # e.g. https://neuro-admin.onrender.com
       - key: PUBLIC_API_URL
@@ -84,59 +79,28 @@ services:
       - key: BOOTSTRAP_NEURO_BASE_URL
         value: https://integrate.api.nvidia.com/v1
       - key: NVIDIA_API_KEY
-        sync: false # Optional server-side alias if you prefer setting NVIDIA_API_KEY directly on Render
-      # Clerk Authentication (backend-only secret verification — never in desktop EXE)
+        sync: false
+      # Clerk Authentication (backend-only — never in desktop EXE)
       - key: CLERK_ENABLED
         value: "true"
       - key: CLERK_SECRET_KEY
-        sync: false # sk_test_... or sk_live_...
+        sync: false
       - key: CLERK_PUBLISHABLE_KEY
-        sync: false # pk_test_... or pk_live_...
+        sync: false
       - key: CLERK_ISSUER
-        sync: false # https://<your-instance>.clerk.accounts.dev
+        sync: false
       - key: CLERK_JWKS_URL
-        sync: false # Optional; defaults to <CLERK_ISSUER>/.well-known/jwks.json
+        sync: false
       - key: CLERK_AUTHORIZED_PARTIES
-        sync: false # Optional comma-separated allowed origins/azp
+        sync: false
       - key: CLERK_WEBHOOK_SECRET
-        sync: false # whsec_...
-
-  - type: worker
-    name: neuro-worker
-    runtime: python
-    region: singapore
-    plan: starter
-    rootDir: backend
-    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
-    startCommand: python -m app.workers.maintenance
-    envVars:
-      - key: APP_ENV
-        value: production
-      - key: DATABASE_URL
-        fromDatabase:
-          name: neuro-cloud-db
-          property: connectionString
-      - key: REDIS_URL
-        fromService:
-          type: keyvalue
-          name: neuro-cloud-redis
-          property: connectionString
-      - key: JWT_SECRET
-        fromService:
-          type: web
-          name: neuro-cloud-api
-          envVarKey: JWT_SECRET
-      - key: ENCRYPTION_KEY
-        fromService:
-          type: web
-          name: neuro-cloud-api
-          envVarKey: ENCRYPTION_KEY
+        sync: false
 
   - type: web
     name: neuro-admin
     runtime: static
     rootDir: admin
-    buildCommand: npm ci && npm run build
+    buildCommand: npm install && npm run build
     staticPublishPath: dist
     envVars:
       - key: VITE_API_BASE_URL
