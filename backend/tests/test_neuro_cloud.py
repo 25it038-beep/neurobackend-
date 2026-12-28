@@ -520,6 +520,26 @@ def test_clerk_auth_config_and_rs256_exchange(tmp_path):
         fake_jwks.get_signing_key_from_jwt.return_value = fake_key_obj
 
         with patch("app.services.clerk_auth._get_jwk_client", return_value=fake_jwks):
+            # Direct Clerk Bearer JWT works on /api/v1/account/me & /api/v1/ai/models (no custom JWT exchange needed!)
+            me = client.get(
+                "/api/v1/account/me",
+                headers={"Authorization": f"Bearer {clerk_jwt}", "X-Device-Fingerprint": "clerk-direct-1"},
+            )
+            assert me.status_code == 200, me.text
+            assert me.json()["user"]["email"] == "clerkuser@example.com"
+            assert me.json()["user"]["full_name"] == "Clerk Tester"
+            assert me.json()["wallet"]["subscription_balance"] == 100_000
+
+            models = client.get("/api/v1/ai/models", headers={"Authorization": f"Bearer {clerk_jwt}"})
+            assert models.status_code == 200, models.text
+            assert len(models.json()["data"]) >= 1
+
+            # Hosted Clerk sign-in page renders dynamically without leaking secret key
+            page = client.get("/auth/clerk")
+            assert page.status_code == 200
+            assert "pk_test_public_value" in page.text
+            assert "sk_test_backend_only_secret_9999" not in page.text
+
             ex = client.post(
                 "/api/v1/auth/clerk/exchange",
                 json={"clerk_token": clerk_jwt, "device": {"fingerprint": "clerk-dev-1", "name": "Laptop"}},

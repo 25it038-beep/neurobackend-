@@ -87,7 +87,7 @@ async def fetch_clerk_user_profile(clerk_user_id: str, settings: Settings) -> di
     return {"email": email, "full_name": full_name[:120], "email_verified": True}
 
 
-async def exchange_clerk_session(
+async def get_or_provision_clerk_user(
     db: Session,
     *,
     clerk_token: str,
@@ -96,10 +96,11 @@ async def exchange_clerk_session(
     device_name: Optional[str] = None,
     platform: str = "win32",
     arch: str = "x64",
-    app_version: str = "2.0.0",
+    app_version: str = "2.5.1",
     ip_address: Optional[str] = None,
     user_agent: Optional[str] = None,
-) -> tuple[User, dict]:
+) -> tuple[User, Optional[str], str]:
+    """Verify a Clerk RS256 session JWT and return (user, device_id, clerk_user_id), provisioning on first login."""
     claims = verify_clerk_jwt(clerk_token, settings)
     clerk_user_id = str(claims.get("sub") or "").strip()
     email = str(claims.get("email") or "").strip().lower()
@@ -118,7 +119,6 @@ async def exchange_clerk_session(
         free_plan = db.scalar(select(Plan).where(Plan.code == "free"))
         allowance = free_plan.monthly_token_allowance if free_plan else settings.default_free_monthly_tokens
         period_end = now + timedelta(days=30)
-        # Assign random unusable password hash since account authenticates via Clerk
         user = User(
             email=email,
             password_hash=hash_password(generate_opaque_token(32)),
@@ -159,8 +159,18 @@ async def exchange_clerk_session(
                 reference_type="clerk_registration",
                 reference_id=clerk_user_id,
                 idempotency_key=f"clerk-grant:{user.id}",
-                description="Initial monthly free token allowance (Clerk sign-in)",
+                description="Initial monthly free token allowance (Clerk auth)",
             )
+        )
+        log_audit(
+            db,
+            action="auth.clerk_provisioned",
+            actor=user,
+            target_type="user",
+            target_id=user.id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            after={"clerk_user_id": clerk_user_id, "email": email},
         )
     else:
         if user.status != "active":
@@ -171,18 +181,54 @@ async def exchange_clerk_session(
         if full_name and not user.full_name:
             user.full_name = full_name
 
-    _, plan = get_active_subscription(db, user.id)
-    device = _upsert_device(
+    device_id = None
+    if device_fingerprint:
+        _, plan = get_active_subscription(db, user.id)
+        device = _upsert_device(
+            db,
+            user=user,
+            plan=plan,
+            device_fingerprint=device_fingerprint,
+            device_name=device_name,
+            platform=platform,
+            arch=arch,
+            app_version=app_version,
+            ip_address=ip_address,
+        )
+        device_id = device.id if device else None
+
+    db.commit()
+    return user, device_id, clerk_user_id
+
+
+async def exchange_clerk_session(
+    db: Session,
+    *,
+    clerk_token: str,
+    settings: Settings,
+    device_fingerprint: Optional[str] = None,
+    device_name: Optional[str] = None,
+    platform: str = "win32",
+    arch: str = "x64",
+    app_version: str = "2.0.0",
+    ip_address: Optional[str] = None,
+    user_agent: Optional[str] = None,
+) -> tuple[User, dict]:
+    user, device_id, clerk_user_id = await get_or_provision_clerk_user(
         db,
-        user=user,
-        plan=plan,
+        clerk_token=clerk_token,
+        settings=settings,
         device_fingerprint=device_fingerprint,
         device_name=device_name,
         platform=platform,
         arch=arch,
         app_version=app_version,
         ip_address=ip_address,
+        user_agent=user_agent,
     )
+    from app.models.entities import Device
+
+    device = db.get(Device, device_id) if device_id else None
     tokens = _issue_session_tokens(db, user=user, device=device, settings=settings)
     tokens.pop("_refresh_row", None)
 
@@ -194,7 +240,7 @@ async def exchange_clerk_session(
         target_id=user.id,
         ip_address=ip_address,
         user_agent=user_agent,
-        after={"clerk_user_id": clerk_user_id, "device_id": device.id if device else None},
+        after={"clerk_user_id": clerk_user_id, "device_id": device_id},
     )
     db.commit()
     return user, tokens

@@ -40,10 +40,12 @@ def _user_summary(user, wallet: dict) -> dict:
 def auth_config(settings: Settings = Depends(get_settings)):
     """Public auth provider configuration. Never exposes secret keys."""
     return {
+        "primary_auth": "clerk" if settings.clerk_configured else "local",
         "local_auth_enabled": True,
         "clerk_enabled": settings.clerk_configured,
         "clerk_publishable_key": settings.clerk_publishable_key if settings.clerk_configured else None,
         "clerk_issuer": settings.clerk_issuer if settings.clerk_configured else None,
+        "clerk_hosted_signin_url": f"{settings.public_api_url.rstrip('/')}/auth/clerk" if settings.clerk_configured else None,
     }
 
 

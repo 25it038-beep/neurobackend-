@@ -4,7 +4,7 @@ import uuid
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import text
 
 from app.api.v1 import account, admin, ai, auth, billing, updates
@@ -78,6 +78,78 @@ def create_app(settings: Settings | None = None, *, init_schema: bool = True) ->
             content={"error": {"code": exc.code, "message": exc.message, "details": exc.details}},
             headers=exc.headers,
         )
+
+    @application.get("/auth/clerk", response_class=HTMLResponse, tags=["auth"])
+    def hosted_clerk_signin():
+        """Hosted Clerk sign-in page for NEURO Desktop (loads publishable key dynamically from Render)."""
+        if not cfg.clerk_configured:
+            return HTMLResponse(
+                "<html><body style='background:#050507;color:#fff;font-family:sans-serif;display:grid;place-items:center;height:100vh'><h2>Clerk authentication is not configured on this server.</h2></body></html>",
+                status_code=503,
+            )
+        pk = cfg.clerk_publishable_key
+        issuer = cfg.clerk_issuer.rstrip("/")
+        html = f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Sign in — NEURO Cloud</title>
+  <script async crossorigin="anonymous" data-clerk-publishable-key="{pk}" src="{issuer}/npm/@clerk/clerk-js@5/dist/clerk.browser.js" type="text/javascript"></script>
+  <style>
+    body {{ margin:0; min-height:100vh; background:#050507; color:#f4f4f8; font-family:system-ui,-apple-system,sans-serif; display:grid; place-items:center; padding:24px; }}
+    .wrap {{ width:100%; max-width:460px; display:flex; flex-direction:column; gap:16px; align-items:center; text-align:center; }}
+    .card {{ width:100%; background:#0e1018; border:1px solid rgba(232,211,162,.28); border-radius:16px; padding:22px; box-sizing:border-box; }}
+    textarea {{ width:100%; box-sizing:border-box; background:#151827; color:#e8d3a2; border:1px solid rgba(255,255,255,.14); border-radius:10px; padding:10px; font-family:monospace; font-size:11px; }}
+    button {{ margin-top:10px; padding:10px 16px; border-radius:10px; border:0; background:#6366F1; color:#fff; font-weight:600; cursor:pointer; }}
+    .muted {{ color:rgba(244,244,248,.62); font-size:13px; }}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h2 style="margin:0">NEURO <span style="color:#e8d3a2">Cloud</span></h2>
+    <p class="muted" id="status">Loading secure Clerk sign-in…</p>
+    <div id="clerk-mount"></div>
+    <div class="card" id="token-box" style="display:none">
+      <div id="welcome" style="font-size:15px;font-weight:600;margin-bottom:6px"></div>
+      <p class="muted">Copy this Clerk session token and paste it into the NEURO desktop app:</p>
+      <textarea id="tok" rows="5" readonly></textarea>
+      <div><button id="copy-btn" type="button">Copy Token</button> <button id="signout-btn" type="button" style="background:#26293d">Sign Out</button></div>
+    </div>
+  </div>
+  <script>
+    window.addEventListener("load", async () => {{
+      try {{
+        await window.Clerk.load();
+        const status = document.getElementById("status");
+        if (!window.Clerk.user) {{
+          status.textContent = "Sign in with Clerk to unlock your NEURO Cloud models and token allowance.";
+          window.Clerk.mountSignIn(document.getElementById("clerk-mount"));
+          window.Clerk.addListener(({{ user }}) => {{ if (user) location.reload(); }});
+          return;
+        }}
+        const name = window.Clerk.user.firstName || window.Clerk.user.fullName || window.Clerk.user.primaryEmailAddress?.emailAddress || "User";
+        const token = await window.Clerk.session.getToken();
+        status.textContent = "Authenticated via Clerk. Your API keys and usage limits are managed on NEURO Cloud.";
+        document.getElementById("welcome").textContent = "Hi " + name + " — ready to connect NEURO!";
+        document.getElementById("tok").value = token || "";
+        document.getElementById("token-box").style.display = "block";
+        document.getElementById("copy-btn").onclick = async () => {{
+          await navigator.clipboard.writeText(document.getElementById("tok").value);
+          document.getElementById("copy-btn").textContent = "Copied!";
+        }};
+        document.getElementById("signout-btn").onclick = async () => {{
+          await window.Clerk.signOut();
+          location.reload();
+        }};
+      }} catch (e) {{
+        document.getElementById("status").textContent = "Failed to load Clerk: " + e.message;
+      }}
+    }});
+  </script>
+</body>
+</html>"""
+        return HTMLResponse(html)
 
     @application.get("/healthz", tags=["ops"])
     def healthz():
