@@ -28,15 +28,15 @@ DEFAULT_PLANS = [
     {
         "code": "free",
         "name": "Free",
-        "description": "Generous starter allowance for agentic coding sessions, plus unlimited offline local GGUF inference.",
+        "description": "Generous OpenCode-style starter allowance for daily coding sessions, plus unlimited offline local GGUF inference.",
         "price_inr_paise": 0,
-        "monthly_token_allowance": 1_000_000,
+        "monthly_token_allowance": 10_000_000,
         "max_devices": 2,
-        "rpm_limit": 25,
-        "tpm_limit": 150_000,
+        "rpm_limit": 30,
+        "tpm_limit": 300_000,
         "allowed_tiers": ["free"],
         "features": [
-            "1M monthly cloud tokens",
+            "10M monthly cloud tokens",
             "Up to 2 desktop devices",
             "Fast NEURO Cloud models",
             "Unlimited offline local GGUF models",
@@ -46,15 +46,15 @@ DEFAULT_PLANS = [
     {
         "code": "pro",
         "name": "Pro",
-        "description": "High-volume reasoning, coding, and vision models built for daily agentic development.",
+        "description": "OpenCode Go-style high-volume reasoning, coding, and vision models built for heavy daily agentic development.",
         "price_inr_paise": 49_900,  # INR 499.00/mo
-        "monthly_token_allowance": 15_000_000,
+        "monthly_token_allowance": 100_000_000,
         "max_devices": 5,
-        "rpm_limit": 60,
-        "tpm_limit": 400_000,
+        "rpm_limit": 90,
+        "tpm_limit": 1_000_000,
         "allowed_tiers": ["free", "pro"],
         "features": [
-            "15M monthly cloud tokens",
+            "100M monthly cloud tokens",
             "Up to 5 desktop devices",
             "Pro reasoning, coding & vision models",
             "Priority AI gateway routing",
@@ -64,15 +64,15 @@ DEFAULT_PLANS = [
     {
         "code": "ultra",
         "name": "Ultra",
-        "description": "Maximum token allowance, flagship 120B VL model, and highest throughput for heavy automation.",
+        "description": "4x Pro headroom with maximum token allowance, flagship 120B VL model, and highest throughput for heavy automation.",
         "price_inr_paise": 149_900,  # INR 1,499.00/mo
-        "monthly_token_allowance": 60_000_000,
+        "monthly_token_allowance": 400_000_000,
         "max_devices": 15,
-        "rpm_limit": 150,
-        "tpm_limit": 1_000_000,
+        "rpm_limit": 200,
+        "tpm_limit": 2_500_000,
         "allowed_tiers": ["free", "pro", "ultra"],
         "features": [
-            "60M monthly cloud tokens",
+            "400M monthly cloud tokens",
             "Up to 15 desktop devices",
             "All flagship Ultra models",
             "Highest RPM/TPM throughput",
@@ -84,35 +84,35 @@ DEFAULT_PLANS = [
 DEFAULT_PACKS = [
     {
         "code": "pack_500k",
-        "name": "Starter Top-Up (2M)",
-        "description": "2,000,000 non-expiring purchased cloud tokens",
-        "tokens": 2_000_000,
+        "name": "Starter Top-Up (10M)",
+        "description": "10,000,000 non-expiring purchased cloud tokens",
+        "tokens": 10_000_000,
         "price_inr_paise": 14_900,  # INR 149
         "sort_order": 1,
     },
     {
         "code": "pack_2m",
-        "name": "Power Pack (10M)",
-        "description": "10,000,000 non-expiring purchased cloud tokens",
-        "tokens": 10_000_000,
+        "name": "Power Pack (50M)",
+        "description": "50,000,000 non-expiring purchased cloud tokens",
+        "tokens": 50_000_000,
         "price_inr_paise": 49_900,  # INR 499
         "sort_order": 2,
     },
     {
         "code": "pack_10m",
-        "name": "Studio Pack (40M)",
-        "description": "40,000,000 non-expiring purchased cloud tokens",
-        "tokens": 40_000_000,
+        "name": "Studio Pack (250M)",
+        "description": "250,000,000 non-expiring purchased cloud tokens",
+        "tokens": 250_000_000,
         "price_inr_paise": 199_900,  # INR 1,999
         "sort_order": 3,
     },
 ]
 
 DEFAULT_RATE_LIMITS = [
-    ("global", 150, 1_500_000, 12, "Global default safety ceiling"),
-    ("plan:free", 25, 150_000, 3, "Free tier per-user limit"),
-    ("plan:pro", 60, 400_000, 6, "Pro tier per-user limit"),
-    ("plan:ultra", 150, 1_000_000, 10, "Ultra tier per-user limit"),
+    ("global", 200, 3_000_000, 16, "Global default safety ceiling"),
+    ("plan:free", 30, 300_000, 4, "Free tier per-user limit"),
+    ("plan:pro", 90, 1_000_000, 8, "Pro tier per-user limit"),
+    ("plan:ultra", 200, 2_500_000, 15, "Ultra tier per-user limit"),
     ("endpoint:auth", 20, 0, 10, "Auth endpoints per-IP rate limit"),
 ]
 
