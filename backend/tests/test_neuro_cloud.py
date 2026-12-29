@@ -550,3 +550,74 @@ def test_clerk_auth_config_and_rs256_exchange(tmp_path):
         assert body["user"]["wallet"]["subscription_balance"] == 10_000_000
         assert body["access_token"] and body["refresh_token"]
 
+
+def test_user_integrations_github_and_deploy(env):
+    client, _ = env
+    reg = _register(client, "dev@example.com")
+    headers = _auth_headers(reg["access_token"])
+
+    # Initially empty, returns supported providers catalog
+    empty = client.get("/api/v1/integrations", headers=headers)
+    assert empty.status_code == 200
+    assert empty.json()["connected"] == []
+    provider_ids = {p["provider"] for p in empty.json()["providers"]}
+    assert {"github", "render", "vercel", "netlify", "railway"} <= provider_ids
+
+    raw_gh = "ghp_secret_integration_test_token_9876"
+    raw_rnd = "rnd_secret_render_api_key_4321"
+
+    def fake_verify(provider: str, token: str):
+        if provider == "github" and token == raw_gh:
+            return "@octocat", {"login": "octocat", "html_url": "https://github.com/octocat"}
+        if provider == "render" and token == raw_rnd:
+            return "My Workspace", {"owner_id": "tea-123"}
+        raise AssertionError(f"Unexpected verify call: {provider}")
+
+    with patch("app.services.integrations.verify_provider_token", side_effect=fake_verify):
+        c1 = client.post("/api/v1/integrations/github", headers=headers, json={"token": raw_gh})
+        assert c1.status_code == 200, c1.text
+        assert raw_gh not in c1.text
+        assert c1.json()["integration"]["account_label"] == "@octocat"
+
+        c2 = client.post("/api/v1/integrations/render", headers=headers, json={"token": raw_rnd})
+        assert c2.status_code == 200, c2.text
+        assert raw_rnd not in c2.text
+        assert c2.json()["integration"]["account_label"] == "My Workspace"
+
+    # Raw tokens are NEVER returned in list endpoint
+    listed = client.get("/api/v1/integrations", headers=headers)
+    assert listed.status_code == 200
+    assert raw_gh not in listed.text and raw_rnd not in listed.text
+    assert len(listed.json()["connected"]) == 2
+
+    # GitHub actions route with decrypted token server-side
+    with patch("app.api.v1.integrations.github_list_repos", return_value=[{"name": "demo", "full_name": "octocat/demo"}]) as m_repos:
+        r = client.get("/api/v1/integrations/github/repos", headers=headers)
+        assert r.status_code == 200
+        assert r.json()["repos"][0]["full_name"] == "octocat/demo"
+        assert m_repos.call_args.args[0] == raw_gh
+
+    with patch("app.api.v1.integrations.github_push_file", return_value={"path": "README.md", "commit_sha": "abc123"}) as m_push:
+        p = client.put(
+            "/api/v1/integrations/github/repos/octocat/demo/file",
+            headers=headers,
+            json={"path": "README.md", "content": "# Hi", "message": "init", "branch": "main"},
+        )
+        assert p.status_code == 200
+        assert p.json()["file"]["commit_sha"] == "abc123"
+        assert m_push.call_args.args[0] == raw_gh
+
+    # Deployment trigger routes with decrypted Render token
+    with patch("app.api.v1.integrations.deploy_trigger", return_value={"deploy_id": "dep-1", "status": "queued", "project_id": "srv-1"}) as m_dep:
+        d = client.post("/api/v1/integrations/render/deploy", headers=headers, json={"project_id": "srv-1"})
+        assert d.status_code == 200
+        assert d.json()["deployment"]["deploy_id"] == "dep-1"
+        assert m_dep.call_args.args[1] == raw_rnd
+
+    # Disconnect deletes token cleanly
+    disc = client.delete("/api/v1/integrations/github", headers=headers)
+    assert disc.status_code == 200
+    after = client.get("/api/v1/integrations/github/repos", headers=headers)
+    assert after.status_code == 404
+
+

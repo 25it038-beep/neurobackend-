@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import text
 
-from app.api.v1 import account, admin, ai, auth, billing, updates
+from app.api.v1 import account, admin, ai, auth, billing, integrations, updates
 from app.core.config import Settings, get_settings, validate_production_settings
 from app.core.errors import AppError
 from app.core.logging import configure_logging, get_logger
@@ -249,6 +249,7 @@ def create_app(settings: Settings | None = None, *, init_schema: bool = True) ->
     application.include_router(billing.router, prefix=prefix)
     application.include_router(billing.webhook_router, prefix=prefix)
     application.include_router(updates.router, prefix=prefix)
+    application.include_router(integrations.router, prefix=prefix)
     application.include_router(admin.router, prefix=prefix)
 
     return application

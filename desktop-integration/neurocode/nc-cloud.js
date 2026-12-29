@@ -224,12 +224,39 @@
     document.addEventListener("keydown", blockKeysWhileLocked, true);
     document.addEventListener("submit", blockKeysWhileLocked, true);
     setInterval(positionGreeting, 800);
-    // Keep short-lived Render Bearer token fresh for the main NEURO chat engine
+    // Keep short-lived Render Bearer token fresh & live token balance updated every 10s
     setInterval(() => {
       if (state.profile && state.refreshToken && Date.now() > state.accessExpiresAt - 180000) {
         ensureAccessToken(true).catch(() => {});
       }
     }, 60000);
+    setInterval(() => {
+      if (state.profile && !document.hidden) {
+        cloudFetch("/api/v1/account/me").then((me) => {
+          if (me && me.wallet) {
+            state.profile = me;
+            const pill = document.getElementById("nc-cloud-pill");
+            if (pill) {
+              const name = firstName() || "Account";
+              const plan = me.subscription?.plan_name || "Free";
+              const tokens = Number(me.wallet?.available_total ?? 0).toLocaleString();
+              pill.classList.add("online");
+              pill.innerHTML = `<span class="nc-dot"></span><span>${esc(name)} · ${esc(plan)}</span><span class="nc-tokens">${tokens} tok</span>`;
+            }
+          }
+        }).catch(() => {});
+      }
+    }, 10000);
+    window.addEventListener("focus", () => {
+      if (state.profile) {
+        cloudFetch("/api/v1/account/me").then((me) => {
+          if (me && me.wallet) {
+            state.profile = me;
+            renderUI();
+          }
+        }).catch(() => {});
+      }
+    });
 
     const obs = new MutationObserver(pruneRemovedUi);
     obs.observe(document.body, { childList: true, subtree: true });
@@ -411,11 +438,13 @@
         </label>
         <div class="nc-row">
           <button class="nc-btn primary" id="nc-cloud-send" type="button">Send via NEURO Cloud</button>
+          <button class="nc-btn gold" id="nc-btn-integrations" type="button">Integrations</button>
           <button class="nc-btn" id="nc-btn-usage" type="button">Usage</button>
           <button class="nc-btn" id="nc-btn-catalog" type="button">Plans & Tokens</button>
           <button class="nc-btn" id="nc-btn-refresh" type="button">Refresh</button>
           <button class="nc-btn" id="nc-btn-logout" type="button">Sign out</button>
         </div>
+        <div class="nc-int-list" id="nc-int-panel" hidden></div>
         <div class="nc-list" id="nc-detail" hidden></div>
         <div class="nc-msg" id="nc-msg"></div>
       </div>
@@ -432,6 +461,124 @@
       const box = document.getElementById("nc-detail");
       box.textContent = text;
       box.hidden = false;
+    };
+    const renderIntegrationsPanel = async () => {
+      const panel = document.getElementById("nc-int-panel");
+      if (!panel) return;
+      panel.hidden = false;
+      panel.innerHTML = `<div class="nc-int-meta">Loading connected platforms…</div>`;
+      try {
+        const res = await cloudFetch("/api/v1/integrations");
+        const connectedMap = new Map((res.connected || []).map((c) => [c.provider, c]));
+        const providers = res.providers || [];
+        panel.innerHTML = providers
+          .map((p) => {
+            const c = connectedMap.get(p.provider);
+            const status = c
+              ? `${esc(c.account_label)} · ${esc(c.token_hint)}`
+              : "Not connected";
+            return `
+              <div class="nc-int-card" data-provider="${esc(p.provider)}">
+                <div class="nc-int-head">
+                  <div class="nc-int-name">
+                    <span class="nc-int-dot ${c ? "on" : ""}"></span>
+                    <span>${esc(p.name)}</span>
+                  </div>
+                  <a class="nc-int-link" href="${esc(p.docs_url)}" target="_blank" rel="noopener">Get token ↗</a>
+                </div>
+                <div class="nc-int-meta">${status}</div>
+                <div class="nc-int-actions">
+                  <input class="nc-input" type="password" placeholder="${esc(p.token_label)}" data-tok-input="${esc(p.provider)}" />
+                  <button class="nc-btn primary" type="button" data-connect="${esc(p.provider)}">${c ? "Update" : "Connect"}</button>
+                  ${c ? `<button class="nc-btn" type="button" data-disconnect="${esc(p.provider)}">Remove</button>` : ""}
+                </div>
+                ${
+                  c && p.provider === "github"
+                    ? `<div class="nc-int-actions"><button class="nc-btn" type="button" data-gh-repos="1">List Repos</button></div>`
+                    : c && p.provider !== "github"
+                      ? `<div class="nc-int-actions"><button class="nc-btn" type="button" data-dep-list="${esc(p.provider)}">List Projects</button></div>`
+                      : ""
+                }
+              </div>`;
+          })
+          .join("");
+        panel.querySelectorAll("[data-connect]").forEach((btn) => {
+          btn.onclick = async () => {
+            const prov = btn.getAttribute("data-connect");
+            const input = panel.querySelector(`[data-tok-input="${prov}"]`);
+            const token = (input?.value || "").trim();
+            if (!token) return setMsg(`Paste your ${prov} token first.`, true);
+            btn.disabled = true;
+            setMsg(`Verifying ${prov} token on Render backend…`);
+            try {
+              const r = await cloudFetch(`/api/v1/integrations/${encodeURIComponent(prov)}`, {
+                method: "POST",
+                body: { token },
+              });
+              input.value = "";
+              setMsg(`${r.integration.name} connected as ${r.integration.account_label}.`);
+              await renderIntegrationsPanel();
+            } catch (err) {
+              setMsg(err.message || `Failed to connect ${prov}.`, true);
+            } finally {
+              btn.disabled = false;
+            }
+          };
+        });
+        panel.querySelectorAll("[data-disconnect]").forEach((btn) => {
+          btn.onclick = async () => {
+            const prov = btn.getAttribute("data-disconnect");
+            btn.disabled = true;
+            try {
+              await cloudFetch(`/api/v1/integrations/${encodeURIComponent(prov)}`, { method: "DELETE" });
+              setMsg(`Disconnected ${prov}.`);
+              await renderIntegrationsPanel();
+            } catch (err) {
+              setMsg(err.message || `Failed to disconnect ${prov}.`, true);
+            } finally {
+              btn.disabled = false;
+            }
+          };
+        });
+        const ghBtn = panel.querySelector("[data-gh-repos]");
+        if (ghBtn) {
+          ghBtn.onclick = async () => {
+            try {
+              const r = await cloudFetch("/api/v1/integrations/github/repos?limit=15");
+              showList(
+                `GitHub (${r.account}):\n` +
+                  ((r.repos || []).map((x) => `• ${x.full_name} [${x.private ? "private" : "public"}] (${x.default_branch})`).join("\n") || "No repos found."),
+              );
+            } catch (err) {
+              setMsg(err.message, true);
+            }
+          };
+        }
+        panel.querySelectorAll("[data-dep-list]").forEach((btn) => {
+          btn.onclick = async () => {
+            const prov = btn.getAttribute("data-dep-list");
+            try {
+              const r = await cloudFetch(`/api/v1/integrations/${encodeURIComponent(prov)}/projects`);
+              showList(
+                `${prov.toUpperCase()} (${r.account}):\n` +
+                  ((r.projects || []).map((x) => `• ${x.name} (${x.id})${x.url ? " → " + x.url : ""}`).join("\n") || "No projects found."),
+              );
+            } catch (err) {
+              setMsg(err.message, true);
+            }
+          };
+        });
+      } catch (err) {
+        panel.innerHTML = `<div class="nc-msg err">${esc(err.message || "Could not load integrations.")}</div>`;
+      }
+    };
+    document.getElementById("nc-btn-integrations").onclick = () => {
+      const panel = document.getElementById("nc-int-panel");
+      if (!panel.hidden) {
+        panel.hidden = true;
+        return;
+      }
+      renderIntegrationsPanel();
     };
     document.getElementById("nc-cloud-send").onclick = async () => {
       const prompt = document.getElementById("nc-cloud-prompt").value.trim();

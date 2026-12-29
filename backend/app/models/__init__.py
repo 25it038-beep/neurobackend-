@@ -16,11 +16,13 @@ from app.models.entities import (
     TokenReservation,
     TokenWallet,
     User,
+    UserIntegration,
     WebhookEvent,
 )
 
 __all__ = [
     "User",
+    "UserIntegration",
     "Device",
     "RefreshToken",
     "Plan",
