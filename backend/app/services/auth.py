@@ -65,7 +65,7 @@ def _upsert_device(
                     Device.user_id == user.id, Device.revoked_at.is_(None)
                 )
             ) or 0
-            limit = plan.max_devices if plan else 2
+            limit = 25 if user.role in {"admin", "superadmin"} else (plan.max_devices if plan else 2)
             if active_count >= limit:
                 raise ForbiddenError(
                     f"Device limit reached ({limit} active devices on your plan). Revoke an old device to continue.",
@@ -83,7 +83,7 @@ def _upsert_device(
     active_count = db.scalar(
         select(func.count(Device.id)).where(Device.user_id == user.id, Device.revoked_at.is_(None))
     ) or 0
-    limit = plan.max_devices if plan else 2
+    limit = 25 if user.role in {"admin", "superadmin"} else (plan.max_devices if plan else 2)
     if active_count >= limit:
         raise ForbiddenError(
             f"Device limit reached ({limit} active devices on your plan). Revoke an old device first.",
