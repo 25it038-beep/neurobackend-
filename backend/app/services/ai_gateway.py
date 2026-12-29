@@ -154,9 +154,10 @@ def prepare_gateway_request(
         raise AppError("Request must include at least one message.")
 
     tools = payload.get("tools")
-    max_tokens = min(int(payload.get("max_tokens") or 1200), settings.max_output_tokens_cap)
+    requested_max = payload.get("max_tokens") or payload.get("max_completion_tokens") or 8192
+    max_tokens = min(int(requested_max), settings.max_output_tokens_cap)
     est_prompt = estimate_prompt_tokens(messages, tools)
-    est_completion = min(max_tokens, 2048)
+    est_completion = min(max_tokens, 4096)
     reserve_amount = max(
         settings.min_token_reservation,
         math.ceil(
