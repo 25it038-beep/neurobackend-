@@ -81,9 +81,10 @@ class ChatMessage(BaseModel):
 class ChatCompletionRequest(BaseModel):
     model_config = ConfigDict(extra="allow")
     model: Optional[str] = Field(default=None, max_length=160)
-    messages: list[ChatMessage] = Field(min_length=1, max_length=200)
+    messages: list[ChatMessage] = Field(min_length=1, max_length=500)
     temperature: float = Field(default=0.4, ge=0.0, le=2.0)
-    max_tokens: int = Field(default=1200, ge=1, le=8192)
+    max_tokens: Optional[int] = Field(default=None, ge=1, le=65536)
+    max_completion_tokens: Optional[int] = Field(default=None, ge=1, le=65536)
     stream: bool = False
     tools: Optional[list[dict[str, Any]]] = None
     tool_choice: Any = None

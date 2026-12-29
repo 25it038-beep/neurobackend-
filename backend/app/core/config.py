@@ -68,7 +68,7 @@ class Settings(BaseSettings):
     reservation_ttl_seconds: int = 300
     min_token_reservation: int = 100
     default_free_monthly_tokens: int = 10_000_000
-    max_output_tokens_cap: int = 32_768
+    max_output_tokens_cap: int = 65_536
 
     # Security / URLs
     public_api_url: str = "http://localhost:8000"
